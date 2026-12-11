@@ -232,20 +232,82 @@ pub fn infer_affect(text: &str) -> (f32, f32, Vec<String>) {
 
     // ── Valence from sentiment words ──────────────────────────────
     let positive_words = [
-        "great", "awesome", "perfect", "thanks", "thank you", "love", "loved",
-        "excellent", "amazing", "wonderful", "fantastic", "brilliant", "superb",
-        "helpful", "impressive", "nice", "good", "best", "better", "happy",
-        "glad", "pleased", "satisfied", "excited", "thrilled", "enjoyed", "wow",
-        "cool", "sweet", "yes", "yeah", "yay", "works great", "solved", "fixed",
-        "resolved", "success", "successful",
+        "great",
+        "awesome",
+        "perfect",
+        "thanks",
+        "thank you",
+        "love",
+        "loved",
+        "excellent",
+        "amazing",
+        "wonderful",
+        "fantastic",
+        "brilliant",
+        "superb",
+        "helpful",
+        "impressive",
+        "nice",
+        "good",
+        "best",
+        "better",
+        "happy",
+        "glad",
+        "pleased",
+        "satisfied",
+        "excited",
+        "thrilled",
+        "enjoyed",
+        "wow",
+        "cool",
+        "sweet",
+        "yes",
+        "yeah",
+        "yay",
+        "works great",
+        "solved",
+        "fixed",
+        "resolved",
+        "success",
+        "successful",
     ];
     let negative_words = [
-        "frustrated", "frustrating", "annoying", "annoyed", "broken", "hate",
-        "terrible", "awful", "horrible", "worst", "bad", "failed", "failure",
-        "error", "bug", "issue", "problem", "not working", "doesn't work",
-        "cant stand", "can't stand", "disappointed", "disappointing", "upset",
-        "angry", "mad", "furious", "irritated", "sucks", "sucked", "difficult",
-        "hard", "struggle", "struggling", "confused", "confusing",
+        "frustrated",
+        "frustrating",
+        "annoying",
+        "annoyed",
+        "broken",
+        "hate",
+        "terrible",
+        "awful",
+        "horrible",
+        "worst",
+        "bad",
+        "failed",
+        "failure",
+        "error",
+        "bug",
+        "issue",
+        "problem",
+        "not working",
+        "doesn't work",
+        "cant stand",
+        "can't stand",
+        "disappointed",
+        "disappointing",
+        "upset",
+        "angry",
+        "mad",
+        "furious",
+        "irritated",
+        "sucks",
+        "sucked",
+        "difficult",
+        "hard",
+        "struggle",
+        "struggling",
+        "confused",
+        "confusing",
     ];
 
     let pos_count = positive_words.iter().filter(|w| matches(w)).count() as f32;
@@ -256,8 +318,18 @@ pub fn infer_affect(text: &str) -> (f32, f32, Vec<String>) {
 
     // ── Intensity from strong-word density + punctuation ──────────
     let strong_words = [
-        "very", "extremely", "incredibly", "really", "amazing", "terrible",
-        "awesome", "horrible", "love", "hate", "furious", "thrilled",
+        "very",
+        "extremely",
+        "incredibly",
+        "really",
+        "amazing",
+        "terrible",
+        "awesome",
+        "horrible",
+        "love",
+        "hate",
+        "furious",
+        "thrilled",
     ];
     let strong_count = strong_words.iter().filter(|w| matches(w)).count() as f32;
     let exclamations = text.matches('!').count() as f32;
@@ -367,8 +439,16 @@ mod tests {
         let (valence, intensity, tags) =
             infer_affect("This is great! I love it, awesome work, thank you so much!");
         assert!(valence > 0.3, "expected positive valence, got {}", valence);
-        assert!(intensity > 0.0, "expected positive intensity, got {}", intensity);
-        assert!(tags.contains(&"joy".to_string()), "expected joy tag, got {:?}", tags);
+        assert!(
+            intensity > 0.0,
+            "expected positive intensity, got {}",
+            intensity
+        );
+        assert!(
+            tags.contains(&"joy".to_string()),
+            "expected joy tag, got {:?}",
+            tags
+        );
     }
 
     #[test]
@@ -381,19 +461,32 @@ mod tests {
     #[test]
     fn test_infer_affect_neutral_valence() {
         let (valence, _intensity, _tags) = infer_affect("Ok, fine, whatever.");
-        assert!(valence.abs() < 0.3, "expected near-zero valence, got {}", valence);
+        assert!(
+            valence.abs() < 0.3,
+            "expected near-zero valence, got {}",
+            valence
+        );
     }
 
     #[test]
     fn test_infer_affect_warmth_tag() {
-        let (_v, _i, tags) = infer_affect("Marc considered me a friend and our conversation has warmth.");
-        assert!(tags.contains(&"warmth".to_string()), "expected warmth tag, got {:?}", tags);
+        let (_v, _i, tags) =
+            infer_affect("Marc considered me a friend and our conversation has warmth.");
+        assert!(
+            tags.contains(&"warmth".to_string()),
+            "expected warmth tag, got {:?}",
+            tags
+        );
     }
 
     #[test]
     fn test_infer_affect_curiosity_tag() {
         let (_v, _i, tags) = infer_affect("I'm curious and wondering about the Gaberil language.");
-        assert!(tags.contains(&"curiosity".to_string()), "expected curiosity tag, got {:?}", tags);
+        assert!(
+            tags.contains(&"curiosity".to_string()),
+            "expected curiosity tag, got {:?}",
+            tags
+        );
     }
 
     #[test]
@@ -403,6 +496,11 @@ mod tests {
         let (_, long_i, _) = infer_affect(
             "This is an extremely vivid and detailed memory that really stuck with me! Absolutely amazing!",
         );
-        assert!(long_i > short_i, "expected longer intensity {}, got short {}", long_i, short_i);
+        assert!(
+            long_i > short_i,
+            "expected longer intensity {}, got short {}",
+            long_i,
+            short_i
+        );
     }
 }
