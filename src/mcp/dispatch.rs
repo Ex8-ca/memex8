@@ -125,6 +125,28 @@ pub async fn call_tool(
             let memory_type = arguments.get("memory_type").and_then(|v| v.as_str());
             let source = arguments.get("source").and_then(|v| v.as_str());
             let certified = super::tools::boolean_argument(&arguments, "certified")?;
+            let emotional_valence = arguments
+                .get("emotional_valence")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32);
+            let emotional_intensity = arguments
+                .get("emotional_intensity")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32);
+            let affect_tags: Vec<String> = arguments
+                .get("affect_tags")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let relational_weight = arguments
+                .get("relational_weight")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32);
+            let interior_state = arguments.get("interior_state").and_then(|v| v.as_str());
             let stored = engine
                 .write_memory(crate::engine::NewMemory {
                     tags,
@@ -133,6 +155,11 @@ pub async fn call_tool(
                     visibility: crate::engine::Visibility::from_option(visibility),
                     memory_type,
                     certified,
+                    emotional_valence,
+                    emotional_intensity,
+                    affect_tags,
+                    relational_weight,
+                    interior_state,
                     ..crate::engine::NewMemory::new(content)
                 })
                 .await?;

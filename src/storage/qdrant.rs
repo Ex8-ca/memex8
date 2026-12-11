@@ -66,6 +66,22 @@ pub struct MemoryPoint {
     /// Positive = engaged/positive, Negative = disengaged/negative.
     #[serde(default)]
     pub reaction_score: f32,
+    /// Emotional valence: how positive/negative the memory feels (-1.0 very negative to 1.0 very positive).
+    /// Independent of engagement (reaction_score): a memory can be positive-valence but low-engagement.
+    #[serde(default)]
+    pub emotional_valence: f32,
+    /// Emotional intensity: how strongly the memory is felt (0.0 neutral/passive to 1.0 vivid).
+    #[serde(default)]
+    pub emotional_intensity: f32,
+    /// Categorical affect labels (e.g., "warmth", "curiosity", "tension", "joy", "grief").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affect_tags: Vec<String>,
+    /// How much this memory matters to the relationship/bond (0.0 incidental to 1.0 core).
+    #[serde(default)]
+    pub relational_weight: f32,
+    /// The agent's own reported interior state at capture time (uncertainty, pull, redirect).
+    #[serde(default)]
+    pub interior_state: Option<String>,
     /// Topic cluster IDs this memory belongs to (from Phase 10 clustering).
     #[serde(default)]
     pub topic_clusters: Vec<String>,
@@ -396,6 +412,11 @@ fn memory_to_payload(mem: &MemoryPoint) -> Payload {
         "related_memory_ids": mem.related_memory_ids,
         "association_strengths": mem.association_strengths,
         "reaction_score": mem.reaction_score,
+        "emotional_valence": mem.emotional_valence,
+        "emotional_intensity": mem.emotional_intensity,
+        "affect_tags": mem.affect_tags,
+        "relational_weight": mem.relational_weight,
+        "interior_state": mem.interior_state,
         "topic_clusters": mem.topic_clusters,
         "quantized_bit_width": mem.quantized_bit_width,
         "last_verified": mem.last_verified,
@@ -491,6 +512,11 @@ fn memory_from_payload(id: &str, map: &serde_json::Map<String, serde_json::Value
         related_memory_ids: map_str_vec(map, "related_memory_ids"),
         association_strengths: map_f32_vec(map, "association_strengths"),
         reaction_score: map_f32(map, "reaction_score"),
+        emotional_valence: map_f32(map, "emotional_valence"),
+        emotional_intensity: map_f32(map, "emotional_intensity"),
+        affect_tags: map_str_vec(map, "affect_tags"),
+        relational_weight: map_f32(map, "relational_weight"),
+        interior_state: map_str(map, "interior_state"),
         topic_clusters: map_str_vec(map, "topic_clusters"),
         quantized_bit_width: map_f32(map, "quantized_bit_width"),
         last_verified: map_str(map, "last_verified"),
@@ -759,6 +785,11 @@ impl QdrantStore {
             chunk_type,
             memory_type,
             reaction_score,
+            0.0,
+            0.0,
+            &[],
+            0.0,
+            None,
             visibility,
             &[],
             false,
@@ -779,6 +810,11 @@ impl QdrantStore {
         chunk_type: &str,
         memory_type: &str,
         reaction_score: f32,
+        emotional_valence: f32,
+        emotional_intensity: f32,
+        affect_tags: &[String],
+        relational_weight: f32,
+        interior_state: Option<&str>,
         visibility: &str,
         tags: &[String],
         certified: bool,
@@ -811,6 +847,11 @@ impl QdrantStore {
             related_memory_ids: vec![],
             association_strengths: vec![],
             reaction_score,
+            emotional_valence,
+            emotional_intensity,
+            affect_tags: affect_tags.to_vec(),
+            relational_weight,
+            interior_state: interior_state.map(|s| s.to_string()),
             topic_clusters: vec![],
             quantized_bit_width: 0.0,
             last_verified: None,
@@ -1414,6 +1455,11 @@ impl QdrantStore {
             "related_memory_ids": Vec::<String>::new(),
             "association_strengths": Vec::<f32>::new(),
             "reaction_score": 0.0f32,
+            "emotional_valence": 0.0f32,
+            "emotional_intensity": 0.0f32,
+            "affect_tags": Vec::<String>::new(),
+            "relational_weight": 0.0f32,
+            "interior_state": Option::<String>::None,
             "topic_clusters": Vec::<String>::new(),
             "memory_type": memory_type.unwrap_or("general"),
             "visibility": normalize_visibility(&metadata.visibility),
@@ -2558,6 +2604,11 @@ mod tests {
             related_memory_ids: vec![],
             association_strengths: vec![],
             reaction_score: 0.0,
+            emotional_valence: 0.0,
+            emotional_intensity: 0.0,
+            affect_tags: vec![],
+            relational_weight: 0.0,
+            interior_state: None,
             topic_clusters: vec![],
             quantized_bit_width: 0.0,
             last_verified: None,

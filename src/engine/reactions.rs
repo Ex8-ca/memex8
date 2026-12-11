@@ -201,6 +201,127 @@ pub fn reaction_boost(reaction_score: ReactionScore) -> f32 {
     1.0 + (reaction_score * 0.3)
 }
 
+/// Inferred affect dimensions from text content.
+///
+/// Returns `(valence, intensity, tags)`:
+/// - **valence**: -1.0 (very negative) to 1.0 (very positive). Independent of
+///   engagement (reaction_score): a memory can be positive-valence but low-engagement.
+/// - **intensity**: 0.0 (neutral/passive) to 1.0 (vivid). How strongly it's felt.
+/// - **tags**: categorical affect labels (e.g., "warmth", "curiosity", "tension").
+///
+/// Keyword-driven for v1; an LLM pass can upgrade it later.
+pub fn infer_affect(text: &str) -> (f32, f32, Vec<String>) {
+    let text_lower = text.to_lowercase();
+    let word_count = text.split_whitespace().count().max(1) as f32;
+
+    // Tokenize into alphanumeric words for whole-word matching. This avoids
+    // substring traps like "whatever" matching "hate" (wat[HATE]er).
+    let tokens: Vec<String> = text_lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect();
+    // A term matches if it's a whole word (single-token) or a phrase substring.
+    let matches = |w: &&str| -> bool {
+        if w.contains(' ') {
+            text_lower.contains(*w)
+        } else {
+            tokens.iter().any(|t| t == *w)
+        }
+    };
+
+    // ── Valence from sentiment words ──────────────────────────────
+    let positive_words = [
+        "great", "awesome", "perfect", "thanks", "thank you", "love", "loved",
+        "excellent", "amazing", "wonderful", "fantastic", "brilliant", "superb",
+        "helpful", "impressive", "nice", "good", "best", "better", "happy",
+        "glad", "pleased", "satisfied", "excited", "thrilled", "enjoyed", "wow",
+        "cool", "sweet", "yes", "yeah", "yay", "works great", "solved", "fixed",
+        "resolved", "success", "successful",
+    ];
+    let negative_words = [
+        "frustrated", "frustrating", "annoying", "annoyed", "broken", "hate",
+        "terrible", "awful", "horrible", "worst", "bad", "failed", "failure",
+        "error", "bug", "issue", "problem", "not working", "doesn't work",
+        "cant stand", "can't stand", "disappointed", "disappointing", "upset",
+        "angry", "mad", "furious", "irritated", "sucks", "sucked", "difficult",
+        "hard", "struggle", "struggling", "confused", "confusing",
+    ];
+
+    let pos_count = positive_words.iter().filter(|w| matches(w)).count() as f32;
+    let neg_count = negative_words.iter().filter(|w| matches(w)).count() as f32;
+
+    // Valence: sentiment normalized, clamped to [-1, 1]
+    let valence = (((pos_count - neg_count) / word_count.max(10.0)) * 5.0).clamp(-1.0, 1.0);
+
+    // ── Intensity from strong-word density + punctuation ──────────
+    let strong_words = [
+        "very", "extremely", "incredibly", "really", "amazing", "terrible",
+        "awesome", "horrible", "love", "hate", "furious", "thrilled",
+    ];
+    let strong_count = strong_words.iter().filter(|w| matches(w)).count() as f32;
+    let exclamations = text.matches('!').count() as f32;
+    // Longer text = more content; strong words and punctuation amplify.
+    let density = (word_count / 50.0).min(1.0);
+    let intensity = (density * 0.4 + strong_count * 0.15 + exclamations * 0.1).clamp(0.0, 1.0);
+
+    // ── Categorical affect tags ───────────────────────────────────
+    let mut tags: Vec<String> = Vec::new();
+    if text_lower.contains("love")
+        || text_lower.contains("warm")
+        || text_lower.contains("friend")
+        || text_lower.contains("care")
+    {
+        tags.push("warmth".to_string());
+    }
+    if text_lower.contains("curious")
+        || text_lower.contains("wonder")
+        || text_lower.contains("interesting")
+        || text_lower.contains("question")
+    {
+        tags.push("curiosity".to_string());
+    }
+    if text_lower.contains("frustrat")
+        || text_lower.contains("annoy")
+        || text_lower.contains("tension")
+        || text_lower.contains("stress")
+        || text_lower.contains("angry")
+    {
+        tags.push("tension".to_string());
+    }
+    if text_lower.contains("joy")
+        || text_lower.contains("happy")
+        || text_lower.contains("excited")
+        || text_lower.contains("thrilled")
+        || text_lower.contains("great")
+    {
+        tags.push("joy".to_string());
+    }
+    if text_lower.contains("grief")
+        || text_lower.contains("loss")
+        || text_lower.contains("sad")
+        || text_lower.contains("miss")
+        || text_lower.contains("gone")
+    {
+        tags.push("grief".to_string());
+    }
+    if text_lower.contains("anticipat")
+        || text_lower.contains("looking forward")
+        || text_lower.contains("future")
+    {
+        tags.push("anticipation".to_string());
+    }
+    if text_lower.contains("tender")
+        || text_lower.contains("gentle")
+        || text_lower.contains("soft")
+        || text_lower.contains("comfort")
+    {
+        tags.push("tenderness".to_string());
+    }
+
+    (valence, intensity, tags)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,5 +360,49 @@ mod tests {
         assert!((reaction_boost(1.0) - 1.3).abs() < 0.001);
         assert!((reaction_boost(-1.0) - 0.7).abs() < 0.001);
         assert!((reaction_boost(0.0) - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_infer_affect_positive_valence() {
+        let (valence, intensity, tags) =
+            infer_affect("This is great! I love it, awesome work, thank you so much!");
+        assert!(valence > 0.3, "expected positive valence, got {}", valence);
+        assert!(intensity > 0.0, "expected positive intensity, got {}", intensity);
+        assert!(tags.contains(&"joy".to_string()), "expected joy tag, got {:?}", tags);
+    }
+
+    #[test]
+    fn test_infer_affect_negative_valence() {
+        let (valence, _intensity, _tags) =
+            infer_affect("This is broken and frustrating. I hate this bug. Terrible.");
+        assert!(valence < -0.2, "expected negative valence, got {}", valence);
+    }
+
+    #[test]
+    fn test_infer_affect_neutral_valence() {
+        let (valence, _intensity, _tags) = infer_affect("Ok, fine, whatever.");
+        assert!(valence.abs() < 0.3, "expected near-zero valence, got {}", valence);
+    }
+
+    #[test]
+    fn test_infer_affect_warmth_tag() {
+        let (_v, _i, tags) = infer_affect("Marc considered me a friend and our conversation has warmth.");
+        assert!(tags.contains(&"warmth".to_string()), "expected warmth tag, got {:?}", tags);
+    }
+
+    #[test]
+    fn test_infer_affect_curiosity_tag() {
+        let (_v, _i, tags) = infer_affect("I'm curious and wondering about the Gaberil language.");
+        assert!(tags.contains(&"curiosity".to_string()), "expected curiosity tag, got {:?}", tags);
+    }
+
+    #[test]
+    fn test_infer_affect_intensity_scales_with_content() {
+        // A short passive note should have lower intensity than a vivid, detailed one.
+        let (_, short_i, _) = infer_affect("ok");
+        let (_, long_i, _) = infer_affect(
+            "This is an extremely vivid and detailed memory that really stuck with me! Absolutely amazing!",
+        );
+        assert!(long_i > short_i, "expected longer intensity {}, got short {}", long_i, short_i);
     }
 }

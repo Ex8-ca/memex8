@@ -73,6 +73,16 @@ pub struct NewMemory<'a> {
     pub memory_type: Option<&'a str>,
     pub certified: bool,
     pub dedup: Dedup,
+    /// Caller-supplied emotional valence (-1..1). None = infer from content.
+    pub emotional_valence: Option<f32>,
+    /// Caller-supplied emotional intensity (0..1). None = infer from content.
+    pub emotional_intensity: Option<f32>,
+    /// Caller-supplied categorical affect tags. Empty = infer from content.
+    pub affect_tags: Vec<String>,
+    /// Caller-supplied relational weight (0..1). None = 0.0 (incidental).
+    pub relational_weight: Option<f32>,
+    /// The agent's own reported interior state at capture time.
+    pub interior_state: Option<&'a str>,
 }
 
 impl<'a> NewMemory<'a> {
@@ -87,6 +97,11 @@ impl<'a> NewMemory<'a> {
             memory_type: None,
             certified: false,
             dedup: Dedup::Off,
+            emotional_valence: None,
+            emotional_intensity: None,
+            affect_tags: Vec::new(),
+            relational_weight: None,
+            interior_state: None,
         }
     }
 }
@@ -114,6 +129,8 @@ impl Engine {
                 "unknown memory_type; it will decay like \"general\""
             );
         }
+        let affect_tags: Vec<String> = new.affect_tags.iter().map(|t| redaction::text(t)).collect();
+        let interior_state = new.interior_state.map(redaction::text);
         let clean = CleanMemory {
             content: &content,
             tags: &tags,
@@ -122,6 +139,11 @@ impl Engine {
             visibility: new.visibility,
             memory_type: &memory_type,
             certified: new.certified,
+            emotional_valence: new.emotional_valence,
+            emotional_intensity: new.emotional_intensity,
+            affect_tags,
+            relational_weight: new.relational_weight,
+            interior_state: interior_state.as_deref(),
         };
 
         match new.dedup {
@@ -199,6 +221,19 @@ impl Engine {
         // Infer reaction score from content
         let reaction_score = crate::engine::reactions::infer_reaction(memory.content);
 
+        // Infer affect from content when the caller didn't supply it
+        let (inf_valence, inf_intensity, inf_tags) =
+            crate::engine::reactions::infer_affect(memory.content);
+        let emotional_valence = memory.emotional_valence.unwrap_or(inf_valence);
+        let emotional_intensity = memory.emotional_intensity.unwrap_or(inf_intensity);
+        let affect_tags: Vec<String> = if memory.affect_tags.is_empty() {
+            inf_tags
+        } else {
+            memory.affect_tags.clone()
+        };
+        let relational_weight = memory.relational_weight.unwrap_or(0.0);
+        let interior_state = memory.interior_state;
+
         // A new memory is not in any compressed index built earlier, and search
         // prefers that index, so the write happens between two invalidations.
         self.index
@@ -214,6 +249,11 @@ impl Engine {
                 "manual",
                 memory.memory_type,
                 reaction_score,
+                emotional_valence,
+                emotional_intensity,
+                &affect_tags,
+                relational_weight,
+                interior_state,
                 memory.visibility.as_str(),
                 memory.tags,
                 memory.certified,
@@ -242,6 +282,11 @@ struct CleanMemory<'a> {
     visibility: Visibility,
     memory_type: &'a str,
     certified: bool,
+    emotional_valence: Option<f32>,
+    emotional_intensity: Option<f32>,
+    affect_tags: Vec<String>,
+    relational_weight: Option<f32>,
+    interior_state: Option<&'a str>,
 }
 
 #[cfg(test)]

@@ -206,7 +206,12 @@ fn store_tool(name: &str) -> serde_json::Value {
             "source": {"type": "string"},
             "memory_type": {"type": "string"},
             "visibility": {"type": "string", "enum": ["private", "public"], "default": "private"},
-            "certified": {"type": "boolean", "default": false}
+            "certified": {"type": "boolean", "default": false},
+            "emotional_valence": {"type": "number", "description": "Emotional valence -1..1 (positive/negative feel). Omit to infer from content."},
+            "emotional_intensity": {"type": "number", "description": "Emotional intensity 0..1 (how strongly felt). Omit to infer from content."},
+            "affect_tags": {"type": "array", "items": {"type": "string"}, "description": "Categorical affect labels (warmth, curiosity, tension, joy, grief...). Omit to infer from content."},
+            "relational_weight": {"type": "number", "description": "Relational importance 0..1 (how much this matters to the bond). Default 0.0."},
+            "interior_state": {"type": "string", "description": "The agent's own reported interior state at capture (uncertainty, pull, redirect)."}
         },
         "required": ["content"]
     }))
