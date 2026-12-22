@@ -275,6 +275,7 @@ fn content_publishing_retrieval_posts_are_gated() {
     for path in [
         "/memories/search",
         "/memories/peek",
+        "/memories/intelligence",
         "/memories/batch-get",
         "/memories/upvote-by-content",
     ] {

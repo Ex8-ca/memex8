@@ -1,4 +1,5 @@
 pub mod associations;
+pub mod awareness;
 pub mod backup;
 pub mod chunker;
 pub mod compressed_index;
@@ -983,10 +984,15 @@ impl Engine {
         }
 
         // Apply pagination
-        let results: Vec<_> = results.into_iter().skip(offset).take(limit).collect();
+        let mut results: Vec<_> = results.into_iter().skip(offset).take(limit).collect();
 
         if mode == SearchMode::Recall {
             self.record_search(&results).await;
+        } else if !results.is_empty() {
+            // Preserve search offsets. A page can be short if a reminder was dismissed.
+            let ids: Vec<_> = results.iter().map(|(_, m)| m.id.clone()).collect();
+            let excluded = self.awareness_excluded(&ids).await?;
+            results.retain(|(_, m)| !excluded.contains(&m.id));
         }
 
         Ok(results
