@@ -7,7 +7,77 @@ from test_consolidation import fixture
 from test_search_coverage import vector
 
 
+def seed_decisions(f):
+    from uuid import uuid4
+    realms = [str(uuid4()), str(uuid4())]
+    ids = []
+    for i, value in enumerate(("60 seconds", "30 minutes", "10 seconds")):
+        content = "Decision [timeout]: " + value
+        mid = f["api"]("/memories", {"content": content}, "POST")["id"]
+        scope = int(i == 2)
+        f["q"]("/collections/memories/points/payload?wait=true", {
+            "points": [mid], "payload": {"realm_id": realms[scope],
+                "realm_name": ["Orchard", "Elsewhere"][scope],
+                "ingested_at": f"2026-01-0{i+1}T00:00:00Z"}}, "POST")
+        ids.append(mid)
+    return ids
+
+
 class AwarenessTests(unittest.TestCase):
+    def test_owner_feedback_and_source_history(self):
+        with fixture() as f:
+            api = f["api"]
+            old, new, other = seed_decisions(f)
+
+            def intelligence(ids):
+                result = api("/memories/intelligence", {"ids": ids}, "POST")
+                return {row["id"]: row for row in result["items"]}
+
+            original = api("/memories/" + new)
+            info = intelligence([other, new, old])
+            self.assertEqual(info[old]["decision"]["current"], new)
+            self.assertEqual(info[new]["decision"]["prior"], [old])
+            self.assertNotIn(other, info[new]["decision"]["supporting"])
+            self.assertEqual(info[other]["decision"]["current"], other)
+            self.assertIsNone(info[new]["confidence"])
+            api(f'/memories/{old}/certify', {}, 'POST')
+            self.assertEqual(intelligence([new, old])[new]['decision']['current'], old)
+            api(f'/memories/{old}/certify', None, 'DELETE')
+            self.assertEqual(intelligence([new, old])[new]['decision']['current'], new)
+            feedback = "/memories/" + new + "/feedback"
+            self.assertEqual(api(feedback, {"verdict": "useful"}, "POST")["status"], "recorded")
+            info = intelligence([old, new])[new]
+            self.assertEqual(info["useful"], 1)
+            self.assertTrue(info["last_useful"])
+            api(feedback, {"verdict": "outdated"}, "POST")
+            args = {"query": original["content"], "min_score": 0, "compact": True}
+            self.assertNotIn(new, [r["id"] for r in api("/memories/peek", args, "POST")["results"]])
+            self.assertEqual(original["content"], api("/memories/" + new)["content"])
+            api("/memories/" + old, None, "DELETE")
+            remaining = intelligence([old, new])
+            self.assertNotIn(old, str(remaining))
+            with self.assertRaises(HTTPError) as missing:
+                api("/memories/" + old + "/feedback", {"verdict": "useful"}, "POST")
+            missing.exception.close()
+            self.assertEqual(missing.exception.code, 404)
+
+    def test_slumber_links_follow_current_evidence(self):
+        with fixture() as f:
+            api = f['api']
+            ids = []
+            for text in ('Check the Orchard header deadline', 'Inspect Orchard transport failures'):
+                f['state']['embedding_vectors'][text] = vector(1, 0)
+                ids.append(api('/memories', {'content': text}, 'POST')['id'])
+            def linked():
+                api('/slumber/trigger', {}, 'POST')
+                info = api('/memories/intelligence', {'ids': ids}, 'POST')['items']
+                self.assertTrue(all(row['decision'] is None for row in info))
+                return info[0]['related']
+            self.assertEqual(linked(), ids[1:])
+            f['q']('/collections/memories/points/vectors?wait=true', {
+                'points': [{'id': ids[1], 'vector': vector(0, 1)}]}, 'PUT')
+            self.assertEqual(linked(), [])
+
     def test_peek_does_not_reinforce_hits_or_their_neighbours(self):
         with fixture() as f:
             api = f["api"]
