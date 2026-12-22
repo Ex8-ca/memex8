@@ -133,7 +133,7 @@ Turn-start recall cannot foresee a failure that shows up halfway through a task.
 
 **What triggers a lookup.** A recognized failure in a tool result (timeout, connection refused, DNS, disk full, out of memory, port in use, missing module, TLS, rate limit, permission), or a file tool moving to a different code directory.
 
-**What leaves the machine.** Only the query: a fixed phrase such as `headers timeout error`, or `<directory name> module`. Directory names must be letters, `_` or `-` (3 to 24 characters); hidden, `secrets`, `credentials`, `private`, `keys` and home-user directories are skipped. A project or customer name used as a directory name **is** sent. Commands, arguments, file contents, tool output and your messages are not.
+**What leaves the machine.** Only the query: a fixed phrase such as `headers timeout error`, or one of a fixed set of module labels such as `scheduler module`. Unrecognized names, hidden directories and private paths are ignored. Commands, arguments, file contents, tool output and your messages are not.
 
 **When it stays quiet.** The memory is already in your messages, the recalled context or the result itself; you said something that overrides it (a heuristic on negations and "instead"); it is `stale` or `contradicted`; it does not mention the failure or module; it was already shown; cron runs and subagents; sessions that ended or switched.
 

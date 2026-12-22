@@ -94,6 +94,14 @@ See [`plugins/memex8/README.md`](plugins/memex8/README.md) for full setup.
 
 ---
 
+## Awareness and realm decisions
+
+To check for context **without** changing access counts, importance or linked memories, use authenticated `POST /api/v1/memories/peek` with the same body as search. Normal search still reinforces results. [Hermes Awareness](plugins/memex8/README.md) is off by default. Start with `MEMEX8_AWARENESS=shadow` to count candidate reminders without adding them to tool results; `active` can show a single attributed excerpt per turn. A peek still uses the configured embedding endpoint. Use local embeddings if even the fixed signal labels must stay local.
+
+In the dashboard, select a memory to rate it. Useful adds one to its count. Already known records familiarity. Irrelevant, outdated and incorrect hide the memory from peek until you change the verdict; they don't hide it from normal search. Feedback is metadata on that source, not a certification. Replacing a point or restoring a logical backup drops the metadata. Agent ratings are separate and session-local.
+
+Start a source with `Decision [timeout]: 30 minutes`. In a realm, open the decision to compare matching and differing versions. This view is limited to the selected sources (at most 100), uses ingestion order and prioritizes certified sources. A disputed certification requires human review. Slumber similarity shows related text, not proof. No inferred memory is written. See the [design and test plan](docs/plans/awareness.md).
+
 ## Why This Exists
 
 Most AI memory systems treat every stored fact as equally important forever, and every search query the same way. That's not how memory works. memex8 models five real cognitive behaviors:
