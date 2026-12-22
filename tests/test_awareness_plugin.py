@@ -306,7 +306,9 @@ def test_one_reminder_per_turn_and_no_repeats(server, host):
     assert reminder(h.tool())
     server.results = [memory("Disk full on runner: prune the artifact cache.", "m-2")]
     disk = json.dumps({"output": "ENOSPC: no space left on device", "exit_code": 1})
-    assert reminder(h.tool(disk)) == ""  # turn quota
+    h.ctx.hooks['pre_llm_call'](session_id=h.session, turn_id=h.turn_id, user_message='same task')
+    assert reminder(h.tool(disk)) == ""  # another model call is still the same turn
+    assert h.session not in h.ctx.commands['memex8']('awareness')
     h.turn()
     server.results = [memory()]
     assert reminder(h.tool()) == ""  # same signal and memory
@@ -323,6 +325,9 @@ def test_module_transition_sends_only_identifier_tokens(server, host):
     assert reminder(read("/work/app/billing/invoice.py")) == ""
     assert reminder(read("/work/app/billing/totals.py")) == ""
     assert server.requests == []
+    read('/work/bespokeclient/notes.py')
+    read('/work/src/secretcustomer.py')
+    assert server.requests == []  # never send arbitrary path components
     assert "idempotent" in reminder(read("/work/app/scheduler/runner.py"))
     assert server.requests[0][1]["query"] == "scheduler module"
     for path in ("/work/secrets/prod.py", "/work/a1b2c3d4e5/x.py", "/work/app/notes/customer.txt"):

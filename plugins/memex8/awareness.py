@@ -2,7 +2,7 @@
 
 Hermes tool hooks feed a per-session ``Awareness``. A recognized failure or a
 move to another module becomes a narrow query built here from a fixed
-vocabulary or identifier-like directory names; no command, argument, file
+vocabulary of failure and module labels; no command, argument, file
 content, tool output or user text leaves the process. The lookup is a
 read-only ``/memories/peek``, and feedback never leaves the session.
 """
@@ -69,7 +69,10 @@ _LOUD = re.compile(r"UND_ERR_HEADERS_TIMEOUT|HeadersTimeoutError")
 
 _CODE_SUFFIXES = {".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".kt", ".swift", ".c", ".cc",
                   ".cpp", ".h", ".rb", ".php", ".cs", ".sh"}
-_IDENTIFIER = re.compile(r"[a-z][a-z_-]{2,23}")
+# Only these generic areas can become a query, never arbitrary identifiers.
+_MODULES = frozenset("api auth backup billing cache config database engine frontend gateway graph "
+                     "ingest memory migrations oauth plugins scheduler search server slumber storage "
+                     "transport ui web worker".split())
 _GENERIC_DIRS = {"src", "lib", "app", "tests", "test", "source", "pkg", "cmd", "internal"}
 _PRIVATE_DIRS = {"secrets", "secret", "credentials", "private", "keys"}
 
@@ -129,7 +132,7 @@ def _module_of(args):
     name = parts[-2]
     if name in _GENERIC_DIRS:
         name = path.stem
-    if name == Path.home().name or not _IDENTIFIER.fullmatch(name):
+    if name == Path.home().name or name not in _MODULES:
         return None
     return name
 
@@ -230,7 +233,8 @@ class Awareness:
             if turn_id != self._turn_id and self._pending is not None:
                 self.stats["stale_dropped"] += 1
                 self._pending = None
-            self._turn_id, self._turn_used = turn_id, False
+            if turn_id != self._turn_id:
+                self._turn_id, self._turn_used = turn_id, False
             self._said = [text[:8000] for text in said if isinstance(text, str)]
 
     def on_tool(self, tool_name, args, result, status, error_message, turn_id, tool_call_id) -> None:
@@ -448,6 +452,10 @@ def summary() -> str:
         live = list(_SESSIONS.values())
     if not live:
         return "memex8 awareness: off (no session has it enabled)"
-    return "\n".join(
-        f"memex8 awareness [{a.mode}] session {a.session_id}: "
-        + " ".join(f"{k}={v}" for k, v in a.stats.items()) for a in live)
+    # Slash commands have no reliable session id on older hosts. Do not
+    # enumerate other users' sessions or their counters on a shared gateway.
+    if len(live) != 1:
+        return 'memex8 awareness: multiple sessions; counters private'
+    a = live[0]
+    with a._lock:
+        return f'memex8 awareness [{a.mode}] ' + ' '.join(f'{k}={v}' for k, v in a.stats.items())
