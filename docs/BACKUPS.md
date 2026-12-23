@@ -39,6 +39,26 @@ python3 scripts/docker_backup.py verify --backup /path/to/backup-directory
 Checksums catch corruption, not malicious modifications. Restore only trusted
 backups. A checksum pass is not a substitute for a restore drill.
 
+## Qdrant 1.17.0 can fail to restart
+
+Qdrant 1.17.0 cannot read back some of the updates Slumber makes. If one is still in its log
+when it restarts, it crash-loops with `Can't deserialize entry, probably corrupted WAL or version
+mismatch`. Nothing is corrupted. [Qdrant fixed it](https://github.com/qdrant/qdrant/pull/8455) in
+1.17.1. The backup command refuses to stop a running 1.17.0, and memex8 logs an error at startup.
+
+Check the version with `docker compose exec qdrant /qdrant/qdrant --version`. If it is 1.17.0, set this
+in the deployment's `.env`:
+
+```sh
+QDRANT_IMAGE=qdrant/qdrant:v1.17.1
+```
+
+Then recreate only the database: `docker compose up -d --no-deps --wait qdrant`. 1.17.1 opens the same
+volume, including one already crash-looping on 1.17.0. Do not delete or trim the log. A cold backup
+taken from 1.17.0 needs 1.17.1 to start, so change the Qdrant image in its recovery Compose file.
+
+`latest` may resolve to a cached 1.17.0 image. Never move a volume to an older Qdrant release.
+
 ## Test recovery without touching production
 
 ```sh
