@@ -55,8 +55,25 @@ def verify(directory):
     return manifest
 
 
+def refuse_unsafe_restart(info):
+    """Qdrant 1.17.0 can crash-loop on its own log, so stopping it risks an outage."""
+    if not info["State"]["Running"]:
+        return
+    try:
+        version = capture(["docker", "run", "--rm", "--network", "none", "--entrypoint", "/qdrant/qdrant",
+                           info["Image"], "--version"])
+    except subprocess.CalledProcessError:
+        return  # A custom image without the usual binary path; nothing to conclude.
+    if version.split()[-1:] == ["1.17.0"]:
+        raise ValueError("Qdrant 1.17.0 may not start again once stopped. Nothing was stopped. Move the qdrant "
+                         "service to qdrant/qdrant:v1.17.1 first; see docs/BACKUPS.md")
+
+
 def backup(compose, output):
     output = Path(output).resolve()
+    ids = capture(compose + ["ps", "-a", "-q", "qdrant"]).split()
+    if len(ids) == 1:
+        refuse_unsafe_restart(json.loads(capture(["docker", "inspect", ids[0]]))[0])
     output.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory = output / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
     directory.mkdir(mode=0o700)
