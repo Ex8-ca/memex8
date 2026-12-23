@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional
 from agent.memory_provider import MemoryProvider, spawn_context_thread
 from tools.registry import tool_error
 
+from . import awareness as _awareness
 from .client import _DEFAULT_SEARCH_TIMEOUT, _DEFAULT_TIMEOUT, _Client, _valid_receipt
 from .redaction import _PrivateRedactor
 
@@ -376,6 +377,8 @@ def _load_config(hermes_home: str) -> dict:
             logger.debug("Failed to load memex8.json: %s", e)
 
     # Env vars always take final precedence.
+    if os.environ.get("MEMEX8_AWARENESS"):
+        config["awareness"] = os.environ["MEMEX8_AWARENESS"]
     # Accept both MEMEX8_BASE_URL (preferred) and MEMEX8_API_BASE
     # (legacy — was used by the Ex8-ca/Hermes-A2A plugin's
     # memex8_client.py). Prefer the new one; if only the old one is
@@ -770,6 +773,10 @@ class Memex8MemoryProvider(MemoryProvider):
         self._injected_this_session: set[str] = set()
         self._dedup_lock = threading.Lock()
 
+        # Mid-turn reminders: off until initialize() reads an opt-in.
+        self._awareness = _awareness.Awareness(
+            self._get_client, spawn_context_thread, _sanitize_for_prompt)
+
     # -- Core identity --
 
     @property
@@ -835,6 +842,16 @@ class Memex8MemoryProvider(MemoryProvider):
                 "key": "recall_deadline_ms",
                 "description": "End-to-end auto-recall budget in milliseconds (including background time)",
                 "default": str(_DEFAULT_RECALL_DEADLINE_MS),
+            },
+            {
+                "key": "awareness",
+                "description": (
+                    "Mid-turn reminders on a recognized failure or module "
+                    "change: off, shadow (measure only) or active. Needs a "
+                    "server with /memories/peek."
+                ),
+                "default": "off",
+                "choices": list(_awareness.MODES),
             },
             # Feature 1: per-session injection dedup
             {
@@ -1002,6 +1019,11 @@ class Memex8MemoryProvider(MemoryProvider):
         timeout = float(self._config.get("timeout", _DEFAULT_TIMEOUT))
 
         self._client = _Client(api_key, base_url, timeout)
+
+        # Cron runs, subagents and forks never interrupt or look anything up.
+        primary = (kwargs.get("agent_context") in (None, "", "primary")
+                   and not _is_cron_turn("", session_id))
+        self._awareness.configure(self._config if primary else {}, session_id)
 
         # Health check (non-blocking)
         def _health():
@@ -1232,7 +1254,12 @@ class Memex8MemoryProvider(MemoryProvider):
                 )
         else:
             block = _build_context_block(recall, sanitize=sanitize_enabled)
+        self._awareness.note_provided(block)
         return f"## memex8 Memory (persistent context)\n{block}" if block else ""
+
+    def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "",
+                          reset: bool = False, rewound: bool = False, **kwargs) -> None:
+        self._awareness.switch(new_session_id, keep_history=kwargs.get("reason") == "compression")
 
     # -- Turn sync --
 
@@ -1473,6 +1500,7 @@ class Memex8MemoryProvider(MemoryProvider):
         Called when a session ends (exit, /reset, timeout).
         """
         self._invalidate_prefetch()
+        self._awareness.close()
         # Feature 1: clear per-session dedup state on session end
         with self._dedup_lock:
             self._injected_this_session = set()
@@ -1797,9 +1825,19 @@ class Memex8MemoryProvider(MemoryProvider):
     # -- Tools --
 
     def get_tool_schemas(self) -> List[Dict[str, Any]]:
-        return [TIMELINE_SCHEMA, SEARCH_SCHEMA, RECALL_SCHEMA, REMEMBER_SCHEMA, CERTIFY_SCHEMA, UNCONSOLIDATE_SCHEMA, RESTORE_DUPLICATE_SCHEMA, FORGET_SCHEMA, REALMS_SCHEMA, GET_SCHEMA, DREAMS_SCHEMA]
+        schemas = [TIMELINE_SCHEMA, SEARCH_SCHEMA, RECALL_SCHEMA, REMEMBER_SCHEMA, CERTIFY_SCHEMA, UNCONSOLIDATE_SCHEMA, RESTORE_DUPLICATE_SCHEMA, FORGET_SCHEMA, REALMS_SCHEMA, GET_SCHEMA, DREAMS_SCHEMA]
+        # Hermes indexes tools before initialize(), so read the opt-in here too.
+        home = self._hermes_home or os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+        if str(_load_config(home).get("awareness", "")).strip().lower() == "active":
+            schemas.append(_awareness.FEEDBACK_SCHEMA)
+        return schemas
 
     def handle_tool_call(self, tool_name: str, args: dict, **kwargs) -> str:
+        if tool_name == _awareness.FEEDBACK_TOOL:
+            # Session-local: no client, no server write, unaffected by the breaker.
+            if kwargs.get("session_id") not in (None, "", self._awareness.session_id):
+                return tool_error("awareness feedback belongs to another session")
+            return json.dumps(self._awareness.feedback(args.get("memory_id"), args.get("verdict")))
         if self._is_breaker_open():
             return json.dumps({
                 "error": "memex8 temporarily unavailable (multiple consecutive failures). "
@@ -1951,6 +1989,7 @@ class Memex8MemoryProvider(MemoryProvider):
     # -- Shutdown --
 
     def shutdown(self) -> None:
+        self._awareness.close()
         self._invalidate_prefetch()
         with self._prefetch_lock:
             workers = list(self._prefetch_workers)
@@ -1982,6 +2021,7 @@ Usage:
                                  (<file> lives under $HERMES_HOME/plugin-data/memex8/
                                  unless enable_export_import=true)
   /memex8 realms                 List knowledge realms + counts
+  /memex8 awareness              Mid-turn reminder counters for live sessions
   /memex8 help                   Show this message
 
 Subcommands are read-only by default except 'remember', 'forget',
@@ -2167,6 +2207,10 @@ def _memex8_import(argv) -> str:
     return f"Imported {n} memories from {in_path}"
 
 
+def _memex8_awareness(_argv) -> str:
+    return _awareness.summary()
+
+
 def _memex8_realms(_argv) -> str:
     provider = _MEMEX8_PROVIDER
     if provider is None:
@@ -2200,6 +2244,7 @@ _MEMEX8_SUBCOMMANDS = {
     "export": _memex8_export,
     "import": _memex8_import,
     "realms": _memex8_realms,
+    "awareness": _memex8_awareness,
 }
 
 # Module-level handle set by register(); subcommands read this at call time
@@ -2226,6 +2271,7 @@ def register(ctx) -> None:
     provider = Memex8MemoryProvider()
     _MEMEX8_PROVIDER = provider
     ctx.register_memory_provider(provider)
+    _awareness.register_hooks(ctx)
     # Feature 6: /memex8 slash command — stats, search, recall, remember,
     # forget, export, import, realms, help.
     ctx.register_command(

@@ -76,6 +76,30 @@ impl Engine {
         min_score: f32,
         visibility: Option<&str>,
     ) -> anyhow::Result<SearchOutcome> {
+        self.ranked_search(
+            query,
+            realm,
+            tags,
+            limit,
+            offset,
+            min_score,
+            visibility,
+            super::SearchMode::Recall,
+        )
+        .await
+    }
+
+    pub(crate) async fn ranked_search(
+        &self,
+        query: &str,
+        realm: Option<&str>,
+        tags: Option<&[String]>,
+        limit: usize,
+        offset: usize,
+        min_score: f32,
+        visibility: Option<&str>,
+        mode: super::SearchMode,
+    ) -> anyhow::Result<SearchOutcome> {
         self.config.search.coverage.validate()?;
         anyhow::ensure!(min_score.is_finite(), "min_score must be finite");
         let query_vector = self.make_embedder()?.embed(query).await?;
@@ -107,6 +131,7 @@ impl Engine {
                 min_score,
                 visibility,
                 &query_vector,
+                mode,
             )
             .await?;
         Ok(SearchOutcome { results, coverage })

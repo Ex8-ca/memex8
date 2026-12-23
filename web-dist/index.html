@@ -394,6 +394,13 @@
         .rel p { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rel .strength { font-family: var(--mono); font-size: 0.66rem; color: var(--cyan); text-align: right; }
         .rel .strength .track { margin-top: 0.2rem; }
+        .awareness { margin: 1rem 0; padding: .85rem; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+        .awareness h3 { margin: 0 0 .5rem; font: 500 .72rem var(--mono); color: var(--cyan); letter-spacing: .1em; text-transform: uppercase; }
+        .awareness .aw-options { display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.7rem; }
+        .awareness button { height:auto; max-width:100%; padding:.45rem .6rem; white-space:normal; text-align:left; }
+        .awareness button[aria-pressed=true] { border-color:var(--cyan); color:var(--cyan); }
+        .awareness .aw-source { display:block; margin-top:.45rem; overflow-wrap:anywhere; line-height:1.5; }
+        @media (pointer:coarse) { .awareness button { min-height:44px; } }
         .modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.2rem; padding-top: 0.9rem; border-top: 1px solid var(--line); flex-wrap: wrap; }
         .modal-actions .act { height: 32px; padding: 0 0.9rem; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; }
 
@@ -548,6 +555,7 @@
                 <button class="ghost-btn" id="list-reset" style="display:none" onclick="resetList()">✕ Clear filter</button>
             </div>
             <div id="list-coverage"></div>
+            <section id="realm-model" class="awareness" hidden aria-label="Realm decisions"></section>
             <div class="cards" id="cards-container">
                 <div class="loading">Loading memories</div>
             </div>
@@ -680,6 +688,7 @@
             <h2 id="modal-title"></h2>
             <pre id="modal-content"></pre>
             <div class="facts" id="modal-meta"></div>
+            <section id="memory-intelligence" class="awareness" aria-live="polite" hidden></section>
             <div id="modal-related"></div>
             <div class="modal-actions">
                 <button class="act up" id="modal-upvote-btn">▲ Upvote</button>
@@ -1612,6 +1621,7 @@
         function renderList() {
             const s = listState;
             const mems = s.ids.map(id => memCache.get(id)).filter(Boolean);
+            renderRealmModel(s);
             const title = document.getElementById('list-title');
             const reset = document.getElementById('list-reset');
             const cov = document.getElementById('list-coverage');
@@ -2242,6 +2252,7 @@
         async function openMemory(id, opts = {}) {
             if (!id) return;
             currentMemoryId = id;
+            document.getElementById('memory-intelligence').hidden = true;
             const cached = memCache.get(id);
             renderModal(cached || { id, content: 'Loading…' }, opts.keepRelated);
             document.getElementById('modal-overlay').classList.add('active');
@@ -2249,6 +2260,7 @@
             if (currentMemoryId !== id || !full) return;
             renderModal(full, opts.keepRelated);
             if (!opts.keepRelated) renderRelated(full);
+            renderIntelligence(full);
         }
 
         function renderModal(m, keepRelated) {
@@ -2282,6 +2294,92 @@
             down.onclick = () => downvote(m.id, down);
             del.onclick = () => deleteMemory(m.id);
             document.querySelector('#modal-overlay .modal').style.setProperty('--rc', color);
+        }
+
+        // The engine returns references, not a second store of decision text. Restrict
+        // links to this snapshot and treat all source text as plain text.
+        async function intelligence(ids) {
+            const result = await api('/memories/intelligence', {
+                method: 'POST', body: JSON.stringify({ids: [...new Set(ids)].slice(0, 100)})
+            });
+            return new Map(result.items.map(row => [row.id, row]));
+        }
+        function awarenessElement(parent, tag, text, cls) {
+            const el = document.createElement(tag);
+            if (cls) el.className = cls;
+            el.textContent = text;
+            parent.appendChild(el);
+            return el;
+        }
+        function sourceButton(box, rows, id, label) {
+            const m = memCache.get(id);
+            if (!rows.has(id) || !m) return;
+            const btn = awarenessElement(box, 'button', `${label} · ${snippet(m.content || m.snippet || '', 130)}`, 'ghost-btn aw-source');
+            btn.onclick = () => openMemory(id);
+        }
+        let modelRevision = 0;
+        async function renderRealmModel(state) {
+            const revision = ++modelRevision;
+            const box = document.getElementById('realm-model');
+            box.hidden = true;
+            box.replaceChildren();
+            if (state.kind !== 'realm' || state.loading || !state.ids.length) return;
+            try {
+                const rows = await intelligence(state.ids);
+                if (modelRevision !== revision || state !== listState) return;
+                const current = [...rows.values()].filter(r => r.decision?.current === r.id);
+                if (!current.length) return;
+                awarenessElement(box, 'h3', 'Realm decisions');
+                awarenessElement(box, 'div', 'From the displayed memories only. Open a decision to check its history.', 'subtle');
+                for (const row of current) {
+                    const disputed = ['outdated', 'incorrect'].includes(row.verdict) || ['stale', 'contradicted'].includes(row.verification_status);
+                    sourceButton(box, rows, row.id, disputed ? 'Review' : 'Current');
+                }
+                box.hidden = false;
+            } catch { /* Older engines still support the normal list. */ }
+        }
+        let intelRevision = 0;
+        const feedbackLabels = {useful:'Useful', known:'Already known', irrelevant:'Irrelevant', outdated:'Outdated', incorrect:'Incorrect'};
+        async function renderIntelligence(m) {
+            const revision = ++intelRevision;
+            const box = document.getElementById('memory-intelligence');
+            const stillOpen = () => currentMemoryId === m.id && intelRevision === revision;
+            try {
+                const ids = [m.id, ...listState.ids, ...allMemories.map(x => x.id)];
+                const rows = await intelligence(ids);
+                const row = rows.get(m.id);
+                if (!stillOpen() || !row) return;
+                box.replaceChildren();
+                awarenessElement(box, 'h3', 'Memory intelligence');
+                const stats = [`Useful ${row.useful} time${row.useful === 1 ? '' : 's'}`];
+                if (row.last_useful) stats.push(`last useful ${timeAgo(row.last_useful)}`);
+                if (row.verdict) stats.push(`latest: ${feedbackLabels[row.verdict]}`);
+                if (['incorrect', 'outdated'].includes(row.verdict)) stats.push('needs review');
+                awarenessElement(box, 'div', stats.join(' · '), 'subtle');
+                const d = row.decision;
+                if (d) {
+                    awarenessElement(box, 'p', `${d.key} · ${d.supporting.length} supporting · ${d.prior.length} different · within this selection`);
+                    if (d.current !== m.id) sourceButton(box, rows, d.current, 'Current');
+                    for (const id of d.supporting) if (id !== m.id && id !== d.current) sourceButton(box, rows, id, 'Supporting');
+                    for (const id of d.prior) if (id !== m.id) sourceButton(box, rows, id, 'Previous');
+                }
+                const actions = awarenessElement(box, 'div', '', 'aw-options');
+                for (const [verdict, label] of Object.entries(feedbackLabels)) {
+                    const btn = awarenessElement(actions, 'button', label, 'ghost-btn');
+                    btn.setAttribute('aria-pressed', String(row.verdict === verdict));
+                    btn.onclick = async () => {
+                        if (!stillOpen()) return;
+                        for (const b of actions.children) b.disabled = true;
+                        try {
+                            await api(`/memories/${encodeURIComponent(m.id)}/feedback`, {method:'POST', body:JSON.stringify({verdict})});
+                            if (stillOpen()) await renderIntelligence(m);
+                            if (listState.kind === 'realm') renderRealmModel(listState);
+                        } catch { toast('Feedback not confirmed. Reopen the memory to check.', true); }
+                        finally { for (const b of actions.children) b.disabled = false; }
+                    };
+                }
+                box.hidden = false;
+            } catch { if (stillOpen()) box.hidden = true; }
         }
 
         async function renderRelated(m) {

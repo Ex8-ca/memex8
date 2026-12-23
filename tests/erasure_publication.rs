@@ -274,6 +274,8 @@ async fn every_advertised_tool_is_classified_for_the_gate() {
 fn content_publishing_retrieval_posts_are_gated() {
     for path in [
         "/memories/search",
+        "/memories/peek",
+        "/memories/intelligence",
         "/memories/batch-get",
         "/memories/upvote-by-content",
     ] {

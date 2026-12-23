@@ -168,7 +168,17 @@ impl Engine {
             Anchor::Query(query) => {
                 let vector = self.make_embedder()?.embed(&query).await?;
                 let hits = self
-                    .search_embedded(&query, realm, None, 1, 0, 0.3, visibility, &vector)
+                    .search_embedded(
+                        &query,
+                        realm,
+                        None,
+                        1,
+                        0,
+                        0.3,
+                        visibility,
+                        &vector,
+                        super::SearchMode::Recall,
+                    )
                     .await?;
                 match hits.first() {
                     Some(hit) => Anchor::MemoryId(hit.id.clone()),

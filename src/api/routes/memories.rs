@@ -1,7 +1,7 @@
 use crate::api::error::ApiError;
 use crate::api::server::AppState;
 use crate::engine::retrieval::{validate_batch_ids, BatchGetResult, RetrievalResults};
-use crate::engine::{NewMemory, Visibility};
+use crate::engine::{NewMemory, SearchMode, Visibility};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -175,6 +175,29 @@ pub async fn search(
     State(state): State<Arc<AppState>>,
     Json(req): Json<SearchRequest>,
 ) -> Result<Json<SearchResponse>, crate::api::error::ApiError> {
+    retrieve(&state, req, SearchMode::Recall).await
+}
+
+pub async fn peek(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<SearchRequest>,
+) -> Result<Json<SearchResponse>, crate::api::error::ApiError> {
+    // Bound background requests separately from interactive search.
+    if !(1..=100).contains(&req.limit.unwrap_or(10))
+        || req.offset.unwrap_or(0) > 10_000
+        || req.query.trim().is_empty()
+        || req.query.len() > 4096
+    {
+        return Err(ApiError::BadRequest("invalid peek bounds".into()));
+    }
+    retrieve(&state, req, SearchMode::Peek).await
+}
+
+async fn retrieve(
+    state: &AppState,
+    req: SearchRequest,
+    mode: SearchMode,
+) -> Result<Json<SearchResponse>, ApiError> {
     if req.min_score.is_some_and(|score| !score.is_finite()) {
         return Err(ApiError::BadRequest("min_score must be finite".into()));
     }
@@ -183,7 +206,7 @@ pub async fn search(
     let tags_ref = req.tags.clone();
     let outcome = state
         .engine
-        .search_with_coverage(
+        .ranked_search(
             &req.query,
             req.realm.as_deref(),
             tags_ref.as_deref().map(|t| t.as_ref()),
@@ -191,6 +214,7 @@ pub async fn search(
             offset,
             req.min_score.unwrap_or(0.3),
             req.visibility.as_deref(),
+            mode,
         )
         .await?;
     let total = outcome.results.len();

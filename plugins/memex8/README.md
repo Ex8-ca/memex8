@@ -121,6 +121,28 @@ See [v1.1.0 Features](#v110-features) below for what each of these does.
 2. **`~/.hermes/memex8.json`** — persistent config from `hermes memory setup`
 3. **Hardcoded defaults** — fallback
 
+## Mid-turn awareness (opt-in)
+
+Turn-start recall cannot foresee a failure that shows up halfway through a task. With `awareness` on, the plugin looks once, read-only, when that happens.
+
+```json
+{ "awareness": "shadow", "awareness_wait_ms": 800, "awareness_min_score": 0.45 }
+```
+
+`off` (default) does nothing. `shadow` runs the lookup and counts what it would have shown. `active` adds at most one dated, attributed excerpt to a tool result per turn (five per session). `MEMEX8_AWARENESS` overrides the mode. Restart Hermes after changing it. It needs a server with `POST /api/v1/memories/peek`; an older server answers 404/405, the plugin stops asking for that session and never falls back to search.
+
+**What triggers a lookup.** A recognized failure in a tool result (timeout, connection refused, DNS, disk full, out of memory, port in use, missing module, TLS, rate limit, permission), or a file tool moving to a different code directory.
+
+**What leaves the machine.** Only the query: a fixed phrase such as `headers timeout error`, or one of a fixed set of module labels such as `scheduler module`. Unrecognized names, hidden directories and private paths are ignored. Commands, arguments, file contents, tool output and your messages are not.
+
+**When it stays quiet.** The memory is already in your messages, the recalled context or the result itself; you said something that overrides it (a heuristic on negations and "instead"); it is `stale` or `contradicted`; it does not mention the failure or module; it was already shown; cron runs and subagents; sessions that ended or switched.
+
+**Timing.** The lookup runs in the background. In `active` the triggering result waits up to `awareness_wait_ms` (0 to 2000) for it; a later answer rides on the next result of the same turn or is dropped.
+
+**Feedback.** `memex8_awareness_feedback` (registered in `active` only) takes `useful`, `known`, `irrelevant`, `outdated` or `incorrect`. It stays in the session: two non-useful verdicts mute it. It is not your verdict and writes nothing to the server. `/memex8 awareness` shows counters and latency.
+
+**Limits.** Matching is lexical, so a memory from another project about the same failure can pass. Another plugin that also rewrites tool results may win over the reminder. Results over 20,000 characters and multimodal results are left alone.
+
 ## v1.2.0 Features
 
 New in v1.2.0. Everything here works through the Hermes tools below; the server-side pieces need a memex8 server that includes the same commits.

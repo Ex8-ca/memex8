@@ -2549,7 +2549,12 @@ impl SlumberEngine {
                 .filter(|(_id, strength)| *strength >= min_strength)
                 .collect();
 
-            if links.is_empty() {
+            // A successful empty result invalidates yesterday's evidence. Leave
+            // existing links alone on lookup failure (handled above).
+            if links.is_empty()
+                && mem.related_memory_ids.is_empty()
+                && mem.association_strengths.is_empty()
+            {
                 continue;
             }
 

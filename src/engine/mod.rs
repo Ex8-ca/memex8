@@ -1,4 +1,5 @@
 pub mod associations;
+pub mod awareness;
 pub mod backup;
 pub mod chunker;
 pub mod compressed_index;
@@ -31,6 +32,13 @@ pub mod vector_math;
 pub mod watcher;
 pub mod write;
 pub mod write_check;
+
+/// Passive probes must not reset the idle clock or reinforce any memory.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchMode {
+    Recall,
+    Peek,
+}
 
 use crate::config::AppConfig;
 pub use crate::engine::watcher::{FileChangeEvent, FileWatcher};
@@ -769,6 +777,7 @@ impl Engine {
             min_score,
             None,
             &query_vector,
+            SearchMode::Recall,
         )
         .await
     }
@@ -783,6 +792,7 @@ impl Engine {
         min_score: f32,
         visibility: Option<&str>,
         query_vector: &[f32],
+        mode: SearchMode,
     ) -> anyhow::Result<Vec<MemoryResult>> {
         let _read = self.store.maintenance_read_guard().await;
         let erased = self.erased_ids()?;
@@ -974,8 +984,40 @@ impl Engine {
         }
 
         // Apply pagination
-        let results: Vec<_> = results.into_iter().skip(offset).take(limit).collect();
+        let mut results: Vec<_> = results.into_iter().skip(offset).take(limit).collect();
 
+        if mode == SearchMode::Recall {
+            self.record_search(&results).await;
+        } else if !results.is_empty() {
+            // Preserve search offsets. A page can be short if a reminder was dismissed.
+            let ids: Vec<_> = results.iter().map(|(_, m)| m.id.clone()).collect();
+            let excluded = self.awareness_excluded(&ids).await?;
+            results.retain(|(_, m)| !excluded.contains(&m.id));
+        }
+
+        Ok(results
+            .into_iter()
+            .map(|(score, p)| MemoryResult {
+                id: p.id,
+                content: p.content,
+                summary: p.summary,
+                ingested_at: p.ingested_at,
+                memory_type: p.memory_type,
+                verification_status: p.verification_status,
+                heading: p.heading,
+                realm_name: p.realm_name,
+                importance: p.importance,
+                score,
+                last_accessed: p.last_accessed,
+                access_count: p.access_count,
+                upvotes: p.upvotes,
+                related_memory_ids: p.related_memory_ids,
+                association_strengths: p.association_strengths,
+            })
+            .collect())
+    }
+
+    async fn record_search(&self, results: &[(f32, crate::storage::qdrant::MemoryPoint)]) {
         // Touch all returned memories (increment access_count, bump importance)
         let touch_ids: Vec<String> = results.iter().map(|(_, p)| p.id.clone()).collect();
         let bump = self.config.slumber.touch_importance_bump;
@@ -1002,27 +1044,6 @@ impl Engine {
             state.last_query = chrono::Utc::now();
         }
         self.touch_activity().await;
-
-        Ok(results
-            .into_iter()
-            .map(|(score, p)| MemoryResult {
-                id: p.id,
-                content: p.content,
-                summary: p.summary,
-                ingested_at: p.ingested_at,
-                memory_type: p.memory_type,
-                verification_status: p.verification_status,
-                heading: p.heading,
-                realm_name: p.realm_name,
-                importance: p.importance,
-                score,
-                last_accessed: p.last_accessed,
-                access_count: p.access_count,
-                upvotes: p.upvotes,
-                related_memory_ids: p.related_memory_ids,
-                association_strengths: p.association_strengths,
-            })
-            .collect())
     }
 
     pub async fn get_memory(

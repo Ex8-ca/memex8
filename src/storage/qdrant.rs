@@ -10,10 +10,13 @@ use qdrant_client::Qdrant;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+#[path = "awareness.rs"]
+mod awareness;
 #[path = "consolidation.rs"]
 mod consolidation;
 #[path = "timeline.rs"]
 mod timeline;
+pub use awareness::{OwnerFeedback, Verdict};
 pub use consolidation::{content_hash, ConsolidationOperation, RecoveryError, UnconsolidateResult};
 
 // ─── Data types ───────────────────────────────────────────────────────────────

@@ -64,6 +64,12 @@ class _Client:
             body["realm"] = realm
         return self.request("POST", "/api/v1/memories/search", json_body=body, timeout=_DEFAULT_SEARCH_TIMEOUT if timeout is None else timeout)
 
+    def peek(self, query: str, *, limit: int = 3, min_score: float = 0.45, timeout: float = 2.0) -> dict:
+        """Read-only compact search. A separate route, so an older server fails
+        instead of running a search that reinforces what it returns."""
+        return self.request("POST", "/api/v1/memories/peek", timeout=timeout,
+                            json_body={"query": query, "limit": limit, "min_score": min_score, "compact": True})
+
     def recall(self, top_k: int = 8, realm: str = None, compact: bool = False) -> dict:
         params = {"limit": top_k}
         if compact:

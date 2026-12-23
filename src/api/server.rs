@@ -24,7 +24,11 @@ pub struct AppState {
 pub fn is_gated_retrieval_post(path: &str) -> bool {
     matches!(
         path,
-        "/memories/search" | "/memories/batch-get" | "/memories/upvote-by-content"
+        "/memories/search"
+            | "/memories/peek"
+            | "/memories/intelligence"
+            | "/memories/batch-get"
+            | "/memories/upvote-by-content"
     )
 }
 
@@ -262,6 +266,18 @@ fn api_routes() -> Router<Arc<AppState>> {
             "/memories/search",
             axum::routing::post(crate::api::routes::memories::search)
                 .get(crate::api::routes::memories::search_get),
+        )
+        .route(
+            "/memories/peek",
+            axum::routing::post(crate::api::routes::memories::peek),
+        )
+        .route(
+            "/memories/intelligence",
+            axum::routing::post(crate::engine::awareness::intelligence),
+        )
+        .route(
+            "/memories/{id}/feedback",
+            axum::routing::post(crate::engine::awareness::feedback),
         )
         .route(
             "/memories/timeline",

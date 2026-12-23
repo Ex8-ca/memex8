@@ -7,3 +7,6 @@ requires_env:
   - MEMEX8_API_KEY
 hooks:
   - on_session_end
+  - pre_llm_call
+  - post_tool_call
+  - transform_tool_result
