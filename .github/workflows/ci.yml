@@ -15,23 +15,23 @@ jobs:
     runs-on: ubuntu-latest
     services:
       consolidation-qdrant:
-        image: qdrant/qdrant:v1.17.0
+        image: qdrant/qdrant:v1.17.1
         ports:
           - 6336:6334
       evidence-restore-qdrant:
-        image: qdrant/qdrant:v1.17.0
+        image: qdrant/qdrant:v1.17.1
         ports:
           - 6337:6334
       evidence-qdrant:
-        image: qdrant/qdrant:v1.17.0
+        image: qdrant/qdrant:v1.17.1
         ports:
           - 6335:6334
       dispatch-qdrant:
-        image: qdrant/qdrant:v1.17.0
+        image: qdrant/qdrant:v1.17.1
         ports:
           - 6338:6334
       write-qdrant:
-        image: qdrant/qdrant:v1.17.0
+        image: qdrant/qdrant:v1.17.1
         ports:
           - 6339:6334
     steps:
@@ -80,7 +80,7 @@ jobs:
         env:
           MEMEX8_TEST_BINARY: ${{ github.workspace }}/target/release/memex8
         run: |
-          docker pull qdrant/qdrant:v1.17.0
+          docker pull qdrant/qdrant:v1.17.1
           python3 tests/test_dedup_inspection.py
           python3 tests/test_certification.py
           python3 tests/test_consolidation.py
@@ -104,6 +104,9 @@ jobs:
           # These exercise the real memex8 binary; the plugin-only matrix has
           # no Rust build, so running them there fails (or silently skips).
           python3 tests/test_dreams.py
+          # Slumber's writes must survive a database crash; also covers the
+          # startup warning for the one release that cannot recover them.
+          python3 tests/test_qdrant_restart.py
 
       - name: Test real webhook checkpoint round trip
         env:

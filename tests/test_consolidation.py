@@ -23,12 +23,15 @@ from test_certification import request, wait_ready
 
 @contextmanager
 def fixture(preserve=False, archive_dimensions=1, dedup_dry_run=True,
-            idle_timeout="24h", paused=False, extra_env=None, turbovec_bit_width=4):
+            idle_timeout="24h", paused=False, extra_env=None, turbovec_bit_width=4,
+            qdrant_image=None):
     repo = Path(__file__).resolve().parents[1]
     binary = os.environ.get("MEMEX8_TEST_BINARY", str(repo / "target/debug/memex8"))
+    # A named image keeps its data across container restarts; the default is memory-only.
+    storage = ["--volume", "/qdrant/storage"] if qdrant_image else ["--rm", "--tmpfs", "/qdrant/storage"]
     container = subprocess.check_output([
-        "docker", "run", "--detach", "--rm", "--publish", "127.0.0.1::6333",
-        "--publish", "127.0.0.1::6334", "--tmpfs", "/qdrant/storage", "qdrant/qdrant:latest",
+        "docker", "run", "--detach", "--publish", "127.0.0.1::6333",
+        "--publish", "127.0.0.1::6334", *storage, qdrant_image or "qdrant/qdrant:latest",
     ], text=True).strip()
     process = mock_server = None
     try:
@@ -134,6 +137,7 @@ def fixture(preserve=False, archive_dimensions=1, dedup_dry_run=True,
                         "api": lambda path, body=None, method="GET": request(api + path, body, method, "test-only"),
                         "q": lambda path, body=None, method="GET": request(qhttp + path, body, method),
                         "state": state, "command": command, "env": env, "work": work, "api_url": api,
+                        "container": container,
                     }
                 except Exception:
                     log.seek(0)
@@ -146,7 +150,8 @@ def fixture(preserve=False, archive_dimensions=1, dedup_dry_run=True,
         if mock_server is not None:
             mock_server.shutdown()
             mock_server.server_close()
-        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
+        remove = ["rm", "--force", "--volumes"] if qdrant_image else ["stop"]
+        subprocess.run(["docker", *remove, container], check=True, stdout=subprocess.DEVNULL)
 
 
 def canonical(value):
