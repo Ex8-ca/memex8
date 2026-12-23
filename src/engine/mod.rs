@@ -179,6 +179,7 @@ impl Engine {
         let qdrant_url = std::env::var("QDRANT_URL").unwrap_or_else(|_| config.qdrant.url.clone());
         tracing::info!("Using Qdrant URL: {}", qdrant_url);
         let store = QdrantStore::new(&qdrant_url).await?;
+        store.warn_if_restart_unsafe().await;
 
         // Determine active embedding provider from env vars (set by docker-compose .env)
         let provider = std::env::var("EMBEDDING_PROVIDER")

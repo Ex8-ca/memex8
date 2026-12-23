@@ -1,6 +1,8 @@
 services:
   qdrant:
-    image: qdrant/qdrant:latest
+    # Any release except 1.17.0, which can fail to restart after Slumber.
+    # Pin one with QDRANT_IMAGE in .env. Never move an existing volume to an older release.
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:latest}
     # Port mapping removed — memex8 connects via Docker internal network (http://qdrant:6333)
     # Uncomment below if you need direct host access to Qdrant
     # ports:

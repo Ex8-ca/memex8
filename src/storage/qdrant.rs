@@ -579,7 +579,7 @@ impl QdrantStore {
         // warning whenever the server minor version differs by 1+ from
         // the client's — the binary continues and operates normally,
         // so the warning just reads as a startup error to first-time
-        // users. Pairs with `qdrant/qdrant:latest` in docker-compose,
+        // users. Pairs with the default `qdrant/qdrant:latest` in docker-compose,
         // which moves independently of the Rust client crate.
         // See issue #14.
         let client = Qdrant::from_url(url).skip_compatibility_check().build()?;
@@ -588,6 +588,21 @@ impl QdrantStore {
             certification_gate: Arc::new(super::gate::MaintenanceGate::new()),
             maintenance_writer: Arc::new(tokio::sync::Mutex::new(())),
         })
+    }
+
+    /// Qdrant 1.17.0 cannot read back the `has_id` filters that guard certified
+    /// memories, so it can crash-loop after a restart. Fixed upstream in 1.17.1
+    /// (qdrant/qdrant#8455). Advisory only: an unreachable server is reported by
+    /// the first real request.
+    pub async fn warn_if_restart_unsafe(&self) {
+        if let Ok(reply) = self.client.health_check().await {
+            if reply.version.trim_start_matches('v') == "1.17.0" {
+                tracing::error!(
+                    "Qdrant 1.17.0 can fail to restart after Slumber. Move to qdrant/qdrant:v1.17.1 \
+                     before stopping it; see docs/BACKUPS.md"
+                );
+            }
+        }
     }
 
     pub async fn ensure_collections(&self, dimensions: u32) -> anyhow::Result<()> {

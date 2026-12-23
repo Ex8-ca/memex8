@@ -30,6 +30,7 @@ class DockerBackupTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.calls = []
         self.running = {"memex8": True, "qdrant": True}
+        self.qdrant_version = "qdrant 1.17.1\n"
         self.compose = ["docker", "compose", "-f", "compose.yml"]
 
     def info(self, service):
@@ -42,6 +43,8 @@ class DockerBackupTests(unittest.TestCase):
         self.calls.append(args)
         if "inspect" in args:
             return json.dumps([self.info(args[-1])])
+        if "--version" in args:
+            return self.qdrant_version
         if "ps" in args:
             return args[-1] + "\n"
         if "config" in args:
@@ -74,6 +77,19 @@ class DockerBackupTests(unittest.TestCase):
         self.assertEqual([c[-1] for c in self.calls if "stop" in c], ["memex8", "qdrant"])
         self.assertEqual([c[-1] for c in self.calls if "start" in c], ["qdrant", "memex8"])
         self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+
+    def test_refuses_to_stop_a_database_that_may_not_start_again(self):
+        self.qdrant_version = "qdrant 1.17.0\n"
+        with self.assertRaisesRegex(ValueError, "1.17.1"):
+            self.make_backup()
+        self.assertFalse([c for c in self.calls if "stop" in c])
+        self.assertEqual(self.running, {"memex8": True, "qdrant": True})
+        self.assertFalse(list((self.root / "backups").glob("*")), "left an unusable backup directory")
+
+    def test_an_already_stopped_affected_database_can_be_backed_up(self):
+        self.qdrant_version = "qdrant 1.17.0\n"
+        self.running = {"memex8": False, "qdrant": False}
+        self.assertTrue((self.make_backup() / "COMPLETE").is_file())
 
     def test_failed_copy_restarts_original_services_without_complete_marker(self):
         def fail_copy(args, **kwargs):
